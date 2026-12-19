@@ -25,8 +25,18 @@ pub struct Params(HashMap<String, String>);
 
 impl Display for Params {
     fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
+        // HEOS devices treat everything after "url=" as the URL, so that it can contain unescaped
+        // '&' characters. The CLI specification therefore requires "url" to be the last parameter
+        // (see browse/play_stream). All other parameters are sorted, so that the output is
+        // deterministic.
+        let mut params = self.0.iter().collect::<Vec<_>>();
+        params.sort_by(|(a, _), (b, _)| {
+            (a.as_str() == "url").cmp(&(b.as_str() == "url"))
+                .then_with(|| a.cmp(b))
+        });
+
         let mut first = true;
-        for (attribute, value) in &self.0 {
+        for (attribute, value) in params {
             // TODO: Escape special characters
             if first {
                 write!(f, "{attribute}={value}")?;
@@ -196,5 +206,32 @@ impl Display for RawCommand {
             write!(f, "?{}", &self.params)?;
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn url_is_the_last_param() {
+        let cmd = RawCommand::new("browse", "play_stream")
+            .param("url", "http://192.0.2.1:8080/stream.wav")
+            .param("pid", "-42")
+            .param("SEQUENCE", "2")
+            .to_string();
+        assert_eq!(
+            cmd,
+            "heos://browse/play_stream?SEQUENCE=2&pid=-42&url=http://192.0.2.1:8080/stream.wav",
+        );
+    }
+
+    #[test]
+    fn params_are_sorted() {
+        let cmd = RawCommand::new("system", "sign_in")
+            .param("username", "MyUsername")
+            .param("password", "MyPassword")
+            .to_string();
+        assert_eq!(cmd, "heos://system/sign_in?password=MyPassword&username=MyUsername");
     }
 }
